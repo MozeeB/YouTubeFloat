@@ -8,8 +8,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/$APP_NAME.app"
 
 cd "$ROOT"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/$APP_NAME"
+# Universal, so the app runs on both Apple Silicon and Intel Macs.
+ARCH_FLAGS=(--arch arm64 --arch x86_64)
+swift build -c release "${ARCH_FLAGS[@]}"
+BIN="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)/$APP_NAME"
 
 # Build the icon if it is missing, so a fresh clone still gets one.
 if [ ! -f "$ROOT/Resources/AppIcon.icns" ]; then
