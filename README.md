@@ -10,15 +10,36 @@ A tiny macOS menu-bar app that plays a YouTube video in a floating window that
 open YouTubeFloat.app
 ```
 
-Click the ▶︎ icon in the menu bar → **Open URL…** (or **Open from Clipboard**) and paste a link.
+On launch the player appears in the bottom-right corner with a short welcome note, and a ▶︎ icon appears
+in the menu bar (there is no Dock icon by design). Click it → **Open URL…** (or **Open from Clipboard**).
 
 Quick dev run with a link: `swift run YouTubeFloat "https://youtu.be/<id>"`
+
+## Install from the DMG
+Download `YouTubeFloat.dmg` from the latest release, open it and drag **YouTubeFloat** to **Applications**.
+The app is not notarized by Apple, so the first launch is blocked: right-click the app → **Open** → **Open**
+(or System Settings → Privacy & Security → **Open Anyway**).
+
+## Icon
+`Resources/AppIcon.icns` is drawn by `scripts/make-icon.swift` via `scripts/make-icon.sh`;
+`scripts/bundle.sh` regenerates it if it is missing.
+
+## Sign in (recommended)
+Signed out, YouTube often shows "Sign in to confirm you're not a bot". Choose **Sign in to YouTube…** from the
+menu, sign in, then close that window. You stay signed in after restarting. **Sign out of YouTube** removes
+the app's YouTube/Google cookies.
+
+Google often refuses sign-in inside an app's own window. If that happens, use **Import login from Brave…**:
+pick the Brave profile already signed in to YouTube and the app copies that session. Only YouTube/Google
+cookies are copied, read from a temporary copy of Brave's database, and no cookie value is ever logged.
+macOS asks you to allow access to Brave's Keychain key, because Brave encrypts the stored values.
 
 ## Menu
 - Open URL… / Open from Clipboard
 - Show / Hide Player
 - Always on Top
 - Opacity 100 / 80 / 60 %
+- Sign in to YouTube… / Sign out of YouTube
 - Quit
 
 ## How it stays on screen
@@ -26,6 +47,10 @@ Quick dev run with a link: `swift run YouTubeFloat "https://youtu.be/<id>"`
 `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`
 and `level = .floating`, so it joins every Space, can sit over full-screen apps,
 and does not slide away during the swipe animation.
+
+The player loads the normal `youtube.com/watch` page (so your sign-in applies) and injects a stylesheet
+(`PlayerPageStyle.swift`) that hides everything except the video. If YouTube changes its page layout, that
+stylesheet may need updating.
 
 ## Test
 ```bash

@@ -49,7 +49,8 @@ public enum YouTubeURLParser {
     }
 
     private static func urlComponents(from text: String) -> URLComponents? {
-        let withScheme = text.contains("://") ? text : "https://\(text)"
+        let hasScheme = text.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil
+        let withScheme = hasScheme ? text : "https://\(text)"
         guard let components = URLComponents(string: withScheme),
               let scheme = components.scheme?.lowercased(),
               scheme == "https" || scheme == "http"

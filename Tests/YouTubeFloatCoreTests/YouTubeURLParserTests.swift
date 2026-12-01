@@ -19,6 +19,8 @@ final class YouTubeURLParserTests: XCTestCase {
             "https://www.youtube.com/live/\(id)",
             "www.youtube.com/watch?v=\(id)",
             "youtu.be/\(id)",
+            "youtu.be/\(id)?si=abc&u=http://x",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=\(id)",
             "  https://youtu.be/\(id)  \n",
             id,
         ]
@@ -40,6 +42,7 @@ final class YouTubeURLParserTests: XCTestCase {
             ("https://www.youtube.com/watch?v=\(id)&t=1m30s", 90),
             ("https://www.youtube.com/watch?v=\(id)&t=1h2m3s", 3723),
             ("https://www.youtube.com/embed/\(id)?start=45", 45),
+            ("HTTPS://YOUTU.BE/\(id)?t=1M30S", 90),
         ]
         for (input, expected) in cases {
             XCTAssertEqual(YouTubeURLParser.parse(input)?.startSeconds, expected, "input: \(input)")
@@ -78,24 +81,5 @@ final class YouTubeURLParserTests: XCTestCase {
         for input in inputs {
             XCTAssertNil(YouTubeURLParser.parse(input), "input: \(input)")
         }
-    }
-
-    // MARK: - Embed HTML
-
-    func testEmbedHTMLContainsIDAndStart() {
-        let html = EmbedHTML.make(for: VideoRequest(id: id, startSeconds: 42))
-        XCTAssertTrue(html.contains("youtube-nocookie.com/embed/\(id)"))
-        XCTAssertTrue(html.contains("start=42"))
-    }
-
-    func testEmbedHTMLRejectsHostileID() {
-        let html = EmbedHTML.make(for: VideoRequest(id: "\"><script>x</script>", startSeconds: 0))
-        XCTAssertEqual(html, EmbedHTML.blankPage)
-        XCTAssertFalse(html.contains("<script>"))
-    }
-
-    func testEmbedHTMLClampsNegativeStart() {
-        let html = EmbedHTML.make(for: VideoRequest(id: id, startSeconds: -10))
-        XCTAssertTrue(html.contains("start=0"))
     }
 }

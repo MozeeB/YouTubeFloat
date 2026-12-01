@@ -3,20 +3,35 @@ import AppKit
 /// Menu-bar icon and menu. Translates clicks into `PlayerController` calls.
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
+    private static let statusIconName = "play.rectangle.on.rectangle"
     private static let opacityLevels: [CGFloat] = [1.0, 0.8, 0.6]
     private static let invalidLinkMessage = "That doesn't look like a YouTube video link."
     private static let invalidLinkHint = "Paste a link like https://youtu.be/… or https://www.youtube.com/watch?v=…"
 
     private let player: PlayerController
+    private let session: SessionStore
+    private var signInWindow: SignInWindowController?
+    private var isImporting = false
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
 
-    init(player: PlayerController) {
+    init(player: PlayerController, session: SessionStore) {
         self.player = player
+        self.session = session
         super.init()
-        statusItem.button?.image = NSImage(systemSymbolName: "play.rectangle.on.rectangle", accessibilityDescription: "YouTubeFloat")
+        if let button = statusItem.button {
+            let icon = NSImage(systemSymbolName: Self.statusIconName, accessibilityDescription: "YouTubeFloat")
+            icon?.isTemplate = true
+            button.image = icon
+            // Without an image the item would be invisible and unclickable.
+            if icon == nil {
+                button.title = "▶"
+            }
+            button.toolTip = "YouTubeFloat"
+        }
         menu.delegate = self
         statusItem.menu = menu
+        player.onSignInRequested = { [weak self] in self?.signIn() }
     }
 
     /// Rebuild each time so check marks always reflect current state.
@@ -30,6 +45,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onTop.state = player.isAlwaysOnTop ? .on : .off
         menu.addItem(onTop)
         menu.addItem(opacityMenuItem())
+        let dock = item("Show in Dock", #selector(toggleDockIcon))
+        dock.state = DockVisibility.isEnabled ? .on : .off
+        menu.addItem(dock)
+        menu.addItem(.separator())
+        if session.isSignedIn {
+            menu.addItem(item("Sign out of YouTube", #selector(signOut)))
+        } else {
+            menu.addItem(item("Sign in to YouTube…", #selector(signIn)))
+            menu.addItem(item("Import login from Brave…", #selector(importFromBrave)))
+        }
         menu.addItem(.separator())
         menu.addItem(item("Quit YouTubeFloat", #selector(quit), key: "q"))
     }
@@ -88,17 +113,120 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         player.setOpacity(level)
     }
 
+    @objc private func toggleDockIcon() {
+        DockVisibility.isEnabled = !DockVisibility.isEnabled
+    }
+
+    @objc private func signIn() {
+        if signInWindow == nil {
+            signInWindow = SignInWindowController { [weak self] in self?.signInWindowClosed() }
+        }
+        signInWindow?.show()
+    }
+
+    private func signInWindowClosed() {
+        signInWindow = nil
+        Task {
+            let wasSignedIn = session.isSignedIn
+            await session.refresh()
+            // Don't restart the video when the user closed the window without signing in.
+            if session.isSignedIn != wasSignedIn {
+                player.reload()
+            }
+        }
+    }
+
+    /// Copies an existing YouTube session from a local Brave profile.
+    @objc private func importFromBrave() {
+        // A status menu keeps tracking during a modal alert, so without this a second
+        // click would stack another dialog and another Keychain prompt.
+        guard !isImporting else { return }
+        isImporting = true
+        // Reading Brave's profiles touches the disk, so it happens off the main thread
+        // and the menu stays responsive.
+        Task {
+            defer { isImporting = false }
+            let profiles: [BraveCookieImporter.Profile]
+            do {
+                profiles = try await BraveCookieImporter.profiles()
+            } catch {
+                showAlert(style: .warning, message: "Couldn't find Brave", detail: error.localizedDescription)
+                return
+            }
+            guard let profile = chooseProfile(from: profiles) else { return }
+            await runImport(from: profile)
+        }
+    }
+
+    private func runImport(from profile: BraveCookieImporter.Profile) async {
+        do {
+            // Decryption and the Keychain prompt run off the main thread; only the
+            // cookie-store writes come back to it.
+            let cookies = try await BraveCookieImporter.session(from: profile)
+            var imported = 0
+            for cookie in cookies.compactMap({ HTTPCookie(properties: $0.httpCookieProperties) }) {
+                await session.cookieStore.setCookie(cookie)
+                imported += 1
+            }
+            await session.refresh()
+            player.reload()
+            showAlert(
+                style: .informational,
+                message: "Imported your YouTube login from Brave",
+                detail: "Copied \(imported) YouTube cookies from “\(profile.displayName)”. "
+                    + "If YouTube still asks you to sign in, sign in once in the player."
+            )
+        } catch {
+            showAlert(style: .warning, message: "Import failed", detail: error.localizedDescription)
+        }
+    }
+
+    /// Asks which Brave profile to copy from; the ones holding a YouTube login are marked.
+    private func chooseProfile(from profiles: [BraveCookieImporter.Profile]) -> BraveCookieImporter.Profile? {
+        let alert = NSAlert()
+        alert.messageText = "Import YouTube login from Brave"
+        alert.informativeText = """
+        Choose the Brave profile that is signed in to YouTube. Only YouTube's own cookies \
+        are copied — your other Google sessions, such as Mail and Drive, are not read. \
+        macOS will ask you to allow access to Brave's Keychain key.
+        """
+        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
+        for profile in profiles {
+            popUp.addItem(withTitle: profile.hasYouTubeLogin
+                ? "\(profile.displayName) — signed in"
+                : profile.displayName)
+        }
+        alert.accessoryView = popUp
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return profiles[popUp.indexOfSelectedItem]
+    }
+
+    @discardableResult
+    private func showAlert(style: NSAlert.Style, message: String, detail: String) -> NSApplication.ModalResponse {
+        let alert = NSAlert()
+        alert.alertStyle = style
+        alert.messageText = message
+        alert.informativeText = detail
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal()
+    }
+
+    @objc private func signOut() {
+        Task {
+            await session.signOut()
+            player.reload()
+        }
+    }
+
     @objc private func quit() {
         NSApp.terminate(nil)
     }
 
     private func play(_ text: String) {
         guard !player.open(text) else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = Self.invalidLinkMessage
-        alert.informativeText = Self.invalidLinkHint
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        showAlert(style: .warning, message: Self.invalidLinkMessage, detail: Self.invalidLinkHint)
     }
 }

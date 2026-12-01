@@ -18,5 +18,5 @@ let package = Package(
             dependencies: ["YouTubeFloatCore"]
         ),
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )
