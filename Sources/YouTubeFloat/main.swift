@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var player: PlayerController?
     private var menuBar: MenuBarController?
     private let session = SessionStore()
+    private let history = HistoryStore()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory apps show no menu bar, but key equivalents (Cmd-V etc.) still route
@@ -14,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DockVisibility.apply()
         let player = PlayerController()
         self.player = player
-        menuBar = MenuBarController(player: player, session: session)
+        menuBar = MenuBarController(player: player, session: session, history: history)
         Task { await session.refresh() }
         // Allow `YouTubeFloat <url>` from the command line for quick testing.
         if let url = CommandLine.arguments.dropFirst().first, player.open(url) {

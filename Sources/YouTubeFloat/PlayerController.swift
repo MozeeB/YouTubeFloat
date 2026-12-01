@@ -30,6 +30,8 @@ final class PlayerController: NSObject, NSWindowDelegate {
         panel.alphaValue
     }
 
+    /// Called with each video the user opens, so it can be recorded in the history.
+    var onVideoOpened: ((VideoRequest) -> Void)?
     /// Set by the owner to show the sign-in window when YouTube asks the user to sign in.
     var onSignInRequested: (() -> Void)? {
         get { webView.onSignInRequested }
@@ -66,10 +68,19 @@ final class PlayerController: NSObject, NSWindowDelegate {
     /// Parses `text` and plays it. Returns false (and changes nothing) when it is not a YouTube video.
     @discardableResult
     func open(_ text: String) -> Bool {
-        guard let request = YouTubeURLParser.parse(text), load(request) else { return false }
+        guard let request = YouTubeURLParser.parse(text) else { return false }
+        return play(request)
+    }
+
+    /// Plays a video that is already parsed, e.g. chosen from the history.
+    @discardableResult
+    func play(_ request: VideoRequest) -> Bool {
+        guard load(request) else { return false }
         current = request
         isStopped = false
+        dragBar.setVisible(false)
         panel.orderFrontRegardless()
+        onVideoOpened?(request)
         return true
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import YouTubeFloatCore
 
 /// Menu-bar icon and menu. Translates clicks into `PlayerController` calls.
 @MainActor
@@ -10,14 +11,20 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private let player: PlayerController
     private let session: SessionStore
+    private let history: HistoryStore
+    private var historyWindow: HistoryWindowController?
+    /// Videos already looked up this run, so a title that can't be fetched
+    /// (private or deleted video) isn't requested again on every replay.
+    private var attemptedTitleLookups: Set<String> = []
     private var signInWindow: SignInWindowController?
     private var isImporting = false
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
 
-    init(player: PlayerController, session: SessionStore) {
+    init(player: PlayerController, session: SessionStore, history: HistoryStore) {
         self.player = player
         self.session = session
+        self.history = history
         super.init()
         if let button = statusItem.button {
             let icon = NSImage(systemSymbolName: Self.statusIconName, accessibilityDescription: "YouTubeFloat")
@@ -32,6 +39,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         player.onSignInRequested = { [weak self] in self?.signIn() }
+        player.onVideoOpened = { [weak self] request in self?.recordAndLookUp(request) }
     }
 
     /// Rebuild each time so check marks always reflect current state.
@@ -39,6 +47,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         menu.addItem(item("Open URL…", #selector(openURL), key: "o"))
         menu.addItem(item("Open from Clipboard", #selector(openFromClipboard), key: "v"))
+        menu.addItem(item("History…", #selector(showHistory), key: "y"))
         menu.addItem(.separator())
         menu.addItem(item(player.isVisible ? "Hide Player" : "Show Player", #selector(toggleVisibility), key: "h"))
         let onTop = item("Always on Top", #selector(toggleAlwaysOnTop))
@@ -54,6 +63,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         } else {
             menu.addItem(item("Sign in to YouTube…", #selector(signIn)))
             menu.addItem(item("Import login from Brave…", #selector(importFromBrave)))
+        }
+        if !history.history.entries.isEmpty {
+            menu.addItem(item("Clear History…", #selector(clearHistory)))
         }
         menu.addItem(.separator())
         menu.addItem(item("Quit YouTubeFloat", #selector(quit), key: "q"))
@@ -111,6 +123,38 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func setOpacity(_ sender: NSMenuItem) {
         guard let level = sender.representedObject as? CGFloat else { return }
         player.setOpacity(level)
+    }
+
+    /// Records the video, then looks up its title in the background.
+    private func recordAndLookUp(_ request: VideoRequest) {
+        history.record(request)
+        let hasTitle = history.history.entries.first { $0.id == request.id }?.title != nil
+        guard !hasTitle, attemptedTitleLookups.insert(request.id).inserted else { return }
+        Task { [weak self] in
+            guard let details = await TitleFetcher.details(forVideoID: request.id) else { return }
+            self?.history.updateDetails(id: request.id, details: details)
+        }
+    }
+
+    @objc private func showHistory() {
+        if historyWindow == nil {
+            historyWindow = HistoryWindowController(store: history) { [weak self] entry in
+                self?.player.play(VideoRequest(id: entry.id, startSeconds: entry.startSeconds))
+            }
+        }
+        historyWindow?.show()
+    }
+
+    @objc private func clearHistory() {
+        let answer = showAlert(
+            style: .warning,
+            message: "Clear your watch history?",
+            detail: "This permanently deletes the \(history.history.entries.count) videos listed "
+                + "in History. It can't be undone.",
+            buttons: ["Clear History", "Cancel"]
+        )
+        guard answer == .alertFirstButtonReturn else { return }
+        history.clear()
     }
 
     @objc private func toggleDockIcon() {
@@ -205,11 +249,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @discardableResult
-    private func showAlert(style: NSAlert.Style, message: String, detail: String) -> NSApplication.ModalResponse {
+    private func showAlert(
+        style: NSAlert.Style, message: String, detail: String, buttons: [String] = []
+    ) -> NSApplication.ModalResponse {
         let alert = NSAlert()
         alert.alertStyle = style
         alert.messageText = message
         alert.informativeText = detail
+        buttons.forEach { alert.addButton(withTitle: $0) }
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal()
     }

@@ -20,6 +20,18 @@ Download `YouTubeFloat.dmg` from the latest release, open it and drag **YouTubeF
 The app is not notarized by Apple, so the first launch is blocked: right-click the app → **Open** → **Open**
 (or System Settings → Privacy & Security → **Open Anyway**).
 
+## History
+Every video you open is recorded. **History…** (⌘Y from the menu) opens a window listing them
+newest-first with thumbnails, and a search box that filters by title or video ID as you type —
+case- and accent-insensitive, so "cafe" finds "Café". Double-click or press Return to play an
+entry, Delete to remove one, **Clear History…** to remove them all.
+
+Titles come from YouTube's public oEmbed endpoint: one request per video carrying only the video
+ID, with no cookies and no account attached. That is the only request the app makes on its own.
+The list is stored as plain JSON in `~/Library/Application Support/YouTubeFloat/history.json`
+and never leaves this Mac. Note that **Sign out of YouTube** clears cookies but deliberately
+leaves the history alone — use **Clear History…** for that.
+
 ## Icon
 `Resources/AppIcon.icns` is drawn by `scripts/make-icon.swift` via `scripts/make-icon.sh`;
 `scripts/bundle.sh` regenerates it if it is missing.
@@ -38,7 +50,9 @@ macOS asks you to allow access to Brave's Keychain key, because Brave encrypts t
 - Open URL… / Open from Clipboard
 - Show / Hide Player
 - Always on Top
+- History… (⌘Y) / Clear History…
 - Opacity 100 / 80 / 60 %
+- Show in Dock
 - Sign in to YouTube… / Sign out of YouTube
 - Quit
 
